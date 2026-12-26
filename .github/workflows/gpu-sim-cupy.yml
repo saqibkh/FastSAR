@@ -1,0 +1,54 @@
+name: CUDA tests on a simulated H100
+
+# Fork trial: CuPy is built from source against the shared CUDA runtime, which the
+# pip wheels do not use. The simulator checks function, not timing.
+on:
+  push:
+    branches: [gpu-sim-cupy]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gpu-sim:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pantheongpu/pantheonsim@4a6a9e506e3beceee2a76166680a41e812589184 # v0.2.3
+        with:
+          gpu: nvidia/h100
+          cuda-toolkit: '12.9'
+
+      - name: Cache the CuPy wheel
+        id: cupy
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/cupy/*.whl
+          key: cupy-14.3.0-cuda12.9-ubuntu24.04-cff61cca
+
+      - name: Python environment
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Build CuPy from source
+        if: steps.cupy.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/build-cupy.sh" https://raw.githubusercontent.com/pantheongpu/pantheonsim/cff61ccaf21bdb83e0e88f0f77413611f265193e/scripts/build-cupy.sh
+          bash "$RUNNER_TEMP/build-cupy.sh" 14.3.0 "$RUNNER_TEMP/cupy"
+
+      # --no-deps: the project depends on the cupy-cuda12x wheel, which would replace the build above.
+      - name: Install the project and its test group
+        run: |
+          pip install -q "$RUNNER_TEMP"/cupy/cupy-*.whl
+          pip install -q numpy scipy jax pytest pytest-timeout sarpy sarkit rasterio finufft h5py
+          pip install -q --no-deps .
+          pip list 2>/dev/null | grep -i -E '^(cupy|jax)'
+
+      - name: CUDA tests
+        env:
+          CUDA_PATH: /usr/local/cuda-12.9
+        run: vgpu run --preload --gpu nvidia/h100 python -m pytest -m cuda --require cuda -v -rs --timeout=900 --durations=10
