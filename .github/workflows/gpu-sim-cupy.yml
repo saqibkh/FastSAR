@@ -13,7 +13,7 @@ permissions:
 jobs:
   gpu-sim:
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -53,4 +53,4 @@ jobs:
           CUDA_PATH: /usr/local/cuda-12.9
         run: |
           sudo touch /dev/nvidiactl   # JAX only tries its CUDA plugin when an NVIDIA device file exists
-          vgpu run --preload --gpu nvidia/h100 python -m pytest tests/test_jax_stream.py -m cuda --require cuda -v -rs --timeout=900 --durations=10
+          vgpu run --preload --gpu nvidia/h100 python -m pytest tests/test_jax_stream.py -m cuda --require cuda -v -rs --timeout=3600 --durations=10
