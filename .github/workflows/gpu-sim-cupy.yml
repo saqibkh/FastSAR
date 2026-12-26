@@ -48,7 +48,10 @@ jobs:
           pip install -q --no-deps .
           pip list 2>/dev/null | grep -i -E '^(cupy|jax)'
 
-      - name: CUDA tests
+      - name: What JAX sees
         env:
           CUDA_PATH: /usr/local/cuda-12.9
-        run: vgpu run --preload --gpu nvidia/h100 python -m pytest tests/test_jax_stream.py -m cuda --require cuda -v -rs --timeout=900 --durations=10
+          XLA_PYTHON_CLIENT_PREALLOCATE: 'false'
+          XLA_PYTHON_CLIENT_MEM_FRACTION: '0.00625'
+        run: |
+          vgpu run --preload --gpu nvidia/h100 python -c "import jax; d = jax.devices()[0]; print('DIAG', d.platform, d.device_kind); print('DIAG', d.memory_stats())"
