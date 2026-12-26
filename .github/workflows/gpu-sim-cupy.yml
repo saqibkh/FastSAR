@@ -57,11 +57,9 @@ jobs:
           import traceback, logging
           logging.basicConfig(level=logging.DEBUG)
           try:
-              import jax_plugins.xla_cuda12 as p
-              p.initialize(); print('DIAG plugin initialised')
               import jax
               d = jax.devices('cuda')[0]; print('DIAG', d.device_kind, d.memory_stats())
           except BaseException:
               print('DIAG', traceback.format_exc())
           P
-          vgpu run --preload --gpu nvidia/h100 python /tmp/diag.py 2>&1 | grep -v "^DEBUG:h5\|numba" | tail -60 | sed 's/^/OUT /'
+          vgpu run --preload --gpu nvidia/h100 python /tmp/diag.py 2>&1 | grep -v "^DEBUG:h5\|numba" | grep -v '^ *File\|\^\^' | head -60 | sed 's/^/OUT /'
