@@ -51,7 +51,17 @@ jobs:
       - name: What JAX sees
         env:
           CUDA_PATH: /usr/local/cuda-12.9
-          XLA_PYTHON_CLIENT_PREALLOCATE: 'false'
-          XLA_PYTHON_CLIENT_MEM_FRACTION: '0.00625'
+          TF_CPP_MIN_LOG_LEVEL: '0'
         run: |
-          vgpu run --preload --gpu nvidia/h100 env JAX_PLATFORMS=cuda python -c "import jax; d = jax.devices()[0]; print('DIAG', d.platform, d.device_kind); print('DIAG', d.memory_stats())"
+          cat > /tmp/diag.py <<'P'
+          import traceback, logging
+          logging.basicConfig(level=logging.DEBUG)
+          try:
+              import jax_plugins.xla_cuda12 as p
+              p.initialize(); print('DIAG plugin initialised')
+              import jax
+              d = jax.devices('cuda')[0]; print('DIAG', d.device_kind, d.memory_stats())
+          except BaseException:
+              print('DIAG', traceback.format_exc())
+          P
+          vgpu run --preload --gpu nvidia/h100 python /tmp/diag.py 2>&1 | grep -v "^DEBUG:h5\|numba" | tail -60 | sed 's/^/OUT /'
