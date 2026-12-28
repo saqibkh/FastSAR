@@ -1,0 +1,64 @@
+name: JAX copies on a simulated H100
+
+on:
+  push:
+    branches: [jax-copy-check]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: main-with-848
+            sha: a7827dacd386f57e8d35b5339a136e7c998cd248
+          - name: before-848
+            sha: 8eb0f6e4
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the simulator
+        run: |
+          git clone -q https://github.com/pantheongpu/pantheonsim "$RUNNER_TEMP/ps"
+          git -C "$RUNNER_TEMP/ps" checkout -q ${{ matrix.sha }}
+          echo "SIM_SHA=$(git -C "$RUNNER_TEMP/ps" rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Toolkit and simulator
+        run: |
+          echo "building $SIM_SHA"
+          sudo apt-get update -qq || true
+          sudo apt-get install -y -qq nvidia-cuda-toolkit ninja-build > /dev/null
+          cd "$RUNNER_TEMP/ps"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release > cmake.log
+          cmake --build build > build.log || { tail -30 build.log; exit 1; }
+      - name: JAX
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q "jax[cuda12]"
+          "$RUNNER_TEMP/venv/bin/pip" list 2>/dev/null | grep -i '^jax'
+      - name: Seven programs
+        run: |
+          sudo touch /dev/nvidiactl
+          bad=0
+          for p in identity twice const_out const_pair scan cond while; do
+            JAX_SKIP_CUDA_CONSTRAINTS_CHECK=1 timeout 600 "$RUNNER_TEMP/ps/build/bin/vgpu" run --preload --gpu nvidia/h100 \
+              "$RUNNER_TEMP/venv/bin/python" jax_copy.py "$p" > "$p.log" 2>&1
+            rc=$?
+            echo "$p rc=$rc"
+            [ $rc = 0 ] || { bad=1; grep -E "^F[0-9]{4}|Error|vgpu" "$p.log" | head -4 | cut -c1-200; }
+          done
+          exit $bad
+        shell: bash {0}
+      - name: Pointer test from pantheonsim 852
+        if: always()
+        run: |
+          curl -fsSL -o ptr.cpp https://raw.githubusercontent.com/pantheongpu/pantheonsim/437705c47b477b14fa690099ea876519ccba34af/nvidia/tests/e2e/driver_vmm_pointer.cpp
+          g++ -x c++ ptr.cpp -o ptrtest -lcuda
+          "$RUNNER_TEMP/ps/build/bin/vgpu" run --gpu nvidia/h100 ./ptrtest > ptr.log 2>&1
+          echo "rc=$? ok=$(grep -c '^ok' ptr.log) fail=$(grep -c '^FAIL' ptr.log)"
+          grep -E '^FAIL' ptr.log | head -60
+        shell: bash {0}
