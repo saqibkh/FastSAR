@@ -1,0 +1,115 @@
+name: CUDA tests on a simulated H100
+
+# Fork trial. The action builds CuPy from source against the shared CUDA runtime, which
+# the pip wheels do not use. The simulator checks function, not timing.
+on:
+  push:
+    branches: [gpu-sim-cupy-main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Fills the simulator and CuPy caches once, for the jobs below.
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: pantheongpu/pantheonsim@1d8b9ac47e3cfb816519737d388be91e1cc9c1db  # main, 2026-12-30
+        with:
+          gpu: nvidia/h100
+          cuda-toolkit: '12.9'
+          cupy: '14.3.0'
+          build-tests: 'false'
+
+      # --no-deps: the project depends on the cupy-cuda12x wheel, which would replace the build above.
+      - name: Install the project and its test group
+        run: |
+          pip install -q numpy scipy "jax[cuda12-local]" pytest pytest-timeout sarpy sarkit rasterio finufft h5py
+          pip install -q --no-deps .
+          pip list 2>/dev/null | grep -i -E '^(cupy|jax)'
+
+  cuda:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: pantheongpu/pantheonsim@1d8b9ac47e3cfb816519737d388be91e1cc9c1db  # main, 2026-12-30
+        with:
+          gpu: nvidia/h100
+          cuda-toolkit: '12.9'
+          cupy: '14.3.0'
+          build-tests: 'false'
+
+      # --no-deps: the project depends on the cupy-cuda12x wheel, which would replace the build above.
+      - name: Install the project and its test group
+        run: |
+          pip install -q numpy scipy "jax[cuda12-local]" pytest pytest-timeout sarpy sarkit rasterio finufft h5py
+          pip install -q --no-deps .
+          pip list 2>/dev/null | grep -i -E '^(cupy|jax)'
+
+      - name: CUDA tests, shard ${{ matrix.shard }} of 4
+        run: |
+          mapfile -t files < <(grep -l "mark.cuda" tests/test_*.py | sort | awk -v s=${{ matrix.shard }} 'NR % 4 == s')
+          printf '%s\n' "${files[@]}"
+          vgpu run --preload --gpu nvidia/h100 python -m pytest "${files[@]}" -m cuda --require cuda \
+            --deselect tests/test_jax_stream.py::test_gpu_limited_by_xla -v -rs --timeout=3600 --durations=10
+
+  # The test gives its JAX process 900 s. "full" only raises that limit; "small" is an
+  # eighth of the pulses under an eighth of the memory, to tell slow from stuck.
+  jax-memory-limit:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [small, full]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: pantheongpu/pantheonsim@1d8b9ac47e3cfb816519737d388be91e1cc9c1db  # main, 2026-12-30
+        with:
+          gpu: nvidia/h100
+          cuda-toolkit: '12.9'
+          cupy: '14.3.0'
+          build-tests: 'false'
+
+      # --no-deps: the project depends on the cupy-cuda12x wheel, which would replace the build above.
+      - name: Install the project and its test group
+        run: |
+          pip install -q numpy scipy "jax[cuda12-local]" pytest pytest-timeout sarpy sarkit rasterio finufft h5py
+          pip install -q --no-deps .
+          pip list 2>/dev/null | grep -i -E '^(cupy|jax)'
+
+      - name: JAX with limited GPU memory, ${{ matrix.size }}
+        run: |
+          sudo touch /dev/nvidiactl   # JAX only tries its CUDA plugin when an NVIDIA device file exists
+          sed -i 's/timeout=900)/timeout=7200)/' tests/test_jax_stream.py
+          if [ '${{ matrix.size }}' = small ]; then
+            sed -i 's/P, K = 6000, 20000 /P, K = 750, 20000 /; s/{0.5e9 \/ total/{0.0625e9 \/ total/' tests/test_jax_stream.py
+          fi
+          git diff --stat; git diff -U0 tests
+          vgpu run --preload --gpu nvidia/h100 python -m pytest tests/test_jax_stream.py::test_gpu_limited_by_xla \
+            -m cuda --require cuda -v -s --timeout=8000 --durations=5
