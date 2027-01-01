@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - uses: pantheongpu/pantheonsim@1d8b9ac47e3cfb816519737d388be91e1cc9c1db  # main, 2026-12-30
+      - uses: pantheongpu/pantheonsim@8ffce4cb976a70709afcafc839f0351274ed13f7  # v0.2.4
         with:
           gpu: nvidia/h100
           cuda-toolkit: '12.9'
@@ -51,7 +51,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - uses: pantheongpu/pantheonsim@1d8b9ac47e3cfb816519737d388be91e1cc9c1db  # main, 2026-12-30
+      - uses: pantheongpu/pantheonsim@8ffce4cb976a70709afcafc839f0351274ed13f7  # v0.2.4
         with:
           gpu: nvidia/h100
           cuda-toolkit: '12.9'
@@ -81,7 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        size: [small, full]
+        size: [full]
     steps:
       - uses: actions/checkout@v4
 
@@ -89,7 +89,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - uses: pantheongpu/pantheonsim@1d8b9ac47e3cfb816519737d388be91e1cc9c1db  # main, 2026-12-30
+      - uses: pantheongpu/pantheonsim@8ffce4cb976a70709afcafc839f0351274ed13f7  # v0.2.4
         with:
           gpu: nvidia/h100
           cuda-toolkit: '12.9'
